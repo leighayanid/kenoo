@@ -1,0 +1,116 @@
+version: '3.9'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:16-alpine
+    container_name: nexuschat-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nexuschat
+      POSTGRES_PASSWORD: nexuschat
+      POSTGRES_DB: nexuschat
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nexuschat"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis for caching, sessions, and pub/sub
+  redis:
+    image: redis:7-alpine
+    container_name: nexuschat-redis
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # MinIO for S3-compatible file storage
+  minio:
+    image: minio/minio:latest
+    container_name: nexuschat-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: nexuschat
+      MINIO_ROOT_PASSWORD: nexuschat123
+    volumes:
+      - minio_data:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+
+  # Ollama for self-hosted LLMs
+  ollama:
+    image: ollama/ollama:latest
+    container_name: nexuschat-ollama
+    restart: unless-stopped
+    volumes:
+      - ollama_data:/root/.ollama
+    ports:
+      - "11434:11434"
+    # Uncomment for GPU support
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+
+  # Whisper for speech-to-text
+  whisper:
+    image: onerahmet/openai-whisper-asr-webservice:latest
+    container_name: nexuschat-whisper
+    restart: unless-stopped
+    environment:
+      ASR_MODEL: base
+      ASR_ENGINE: openai_whisper
+    ports:
+      - "9090:9000"
+    # Uncomment for GPU support
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+
+  # LibreTranslate for self-hosted translation
+  libretranslate:
+    image: libretranslate/libretranslate:latest
+    container_name: nexuschat-translate
+    restart: unless-stopped
+    environment:
+      LT_LOAD_ONLY: "en,es,fr,de,it,pt,zh,ja,ko,ar,ru"
+    volumes:
+      - libretranslate_data:/home/libretranslate/.local
+    ports:
+      - "5000:5000"
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+  ollama_data:
+  libretranslate_data:
+
+networks:
+  default:
+    name: nexuschat-network

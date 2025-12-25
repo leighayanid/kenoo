@@ -1,0 +1,356 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// USER & AUTHENTICATION
+// ============================================
+
+enum UserStatus {
+  ONLINE
+  AWAY
+  BUSY
+  OFFLINE
+  INVISIBLE
+}
+
+model User {
+  id            String     @id @default(cuid())
+  email         String     @unique
+  username      String     @unique
+  passwordHash  String
+  displayName   String?
+  bio           String?
+  location      String?
+  avatar        String?
+  status        UserStatus @default(OFFLINE)
+  statusMessage String?
+  publicKey     String // For E2E encryption
+  privateKeyEnc String // Encrypted private key (encrypted with user's password)
+  lastSeen      DateTime?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  // Relations
+  sessions      Session[]
+  contacts      Contact[]       @relation("UserContacts")
+  contactOf     Contact[]       @relation("ContactOf")
+  messages      Message[]
+  conversations ConversationMember[]
+  calls         CallParticipant[]
+  initiatedCalls Call[]         @relation("CallInitiator")
+  reactions     MessageReaction[]
+
+  @@index([email])
+  @@index([username])
+  @@index([status])
+}
+
+model Session {
+  id          String   @id @default(cuid())
+  userId      String
+  token       String   @unique
+  deviceName  String
+  deviceType  String   @default("web") // desktop, mobile, tablet, web
+  ipAddress   String?
+  userAgent   String?
+  lastActive  DateTime @default(now())
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+  @@index([expiresAt])
+}
+
+model Contact {
+  id         String   @id @default(cuid())
+  userId     String
+  contactId  String
+  nickname   String?
+  isFavorite Boolean  @default(false)
+  isBlocked  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user    User @relation("UserContacts", fields: [userId], references: [id], onDelete: Cascade)
+  contact User @relation("ContactOf", fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, contactId])
+  @@index([userId])
+  @@index([contactId])
+}
+
+// ============================================
+// MESSAGING
+// ============================================
+
+enum ConversationType {
+  DIRECT
+  GROUP
+  CHANNEL
+}
+
+model Conversation {
+  id                String           @id @default(cuid())
+  type              ConversationType
+  name              String?
+  description       String?
+  avatar            String?
+  isEncrypted       Boolean          @default(true)
+  autoDeleteMinutes Int?             // Self-destructing messages
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  members  ConversationMember[]
+  messages Message[]
+  calls    Call[]
+
+  @@index([type])
+  @@index([updatedAt])
+}
+
+enum MemberRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+model ConversationMember {
+  id             String     @id @default(cuid())
+  conversationId String
+  userId         String
+  role           MemberRole @default(MEMBER)
+  nickname       String?
+  isMuted        Boolean    @default(false)
+  lastReadAt     DateTime?
+  joinedAt       DateTime   @default(now())
+  leftAt         DateTime?
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+  @@index([conversationId])
+  @@index([userId])
+}
+
+enum ContentType {
+  TEXT
+  IMAGE
+  VIDEO
+  AUDIO
+  FILE
+  VOICE_MESSAGE
+  STICKER
+  GIF
+  LOCATION
+  CONTACT
+}
+
+model Message {
+  id             String      @id @default(cuid())
+  conversationId String
+  senderId       String
+  content        String      // Encrypted content
+  contentType    ContentType @default(TEXT)
+  replyToId      String?
+  isEdited       Boolean     @default(false)
+  isDeleted      Boolean     @default(false)
+  expiresAt      DateTime?   // For self-destructing messages
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  conversation Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User              @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  replyTo      Message?          @relation("MessageReplies", fields: [replyToId], references: [id])
+  replies      Message[]         @relation("MessageReplies")
+  reactions    MessageReaction[]
+  attachments  Attachment[]
+
+  @@index([conversationId])
+  @@index([senderId])
+  @@index([createdAt])
+  @@index([expiresAt])
+}
+
+model MessageReaction {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  emoji     String
+  createdAt DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId, emoji])
+  @@index([messageId])
+}
+
+enum AttachmentType {
+  IMAGE
+  VIDEO
+  AUDIO
+  FILE
+}
+
+model Attachment {
+  id        String         @id @default(cuid())
+  messageId String
+  type      AttachmentType
+  url       String
+  filename  String
+  size      Int            // in bytes
+  mimeType  String
+  thumbnail String?
+  width     Int?
+  height    Int?
+  duration  Int?           // For audio/video in seconds
+  createdAt DateTime       @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+}
+
+// ============================================
+// VOICE & VIDEO CALLS
+// ============================================
+
+enum CallType {
+  VOICE
+  VIDEO
+}
+
+enum CallStatus {
+  INITIATING
+  RINGING
+  CONNECTING
+  ACTIVE
+  ON_HOLD
+  ENDED
+  MISSED
+  DECLINED
+  FAILED
+}
+
+model Call {
+  id             String     @id @default(cuid())
+  conversationId String?    // Optional - null for standalone room calls
+  initiatorId    String
+  type           CallType
+  status         CallStatus @default(INITIATING)
+  inviteCode     String?    @unique // Shareable invite code for room calls
+  roomName       String?    // Display name for the room
+  isOpen         Boolean    @default(false) // If true, anyone with link can join
+  isRecording    Boolean    @default(false)
+  startedAt      DateTime?
+  endedAt        DateTime?
+  duration       Int?       // in seconds
+  recordingUrl   String?
+  transcription  String?    @db.Text // AI-generated
+  summary        String?    @db.Text // AI-generated
+  createdAt      DateTime   @default(now())
+
+  conversation Conversation?     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  initiator    User              @relation("CallInitiator", fields: [initiatorId], references: [id], onDelete: Cascade)
+  participants CallParticipant[]
+
+  @@index([conversationId])
+  @@index([initiatorId])
+  @@index([status])
+  @@index([createdAt])
+  @@index([inviteCode])
+}
+
+model CallParticipant {
+  id             String    @id @default(cuid())
+  callId         String
+  userId         String
+  joinedAt       DateTime  @default(now())
+  leftAt         DateTime?
+  isMuted        Boolean   @default(false)
+  isVideoOff     Boolean   @default(false)
+  isScreenSharing Boolean  @default(false)
+
+  call Call @relation(fields: [callId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([callId, userId])
+  @@index([callId])
+  @@index([userId])
+}
+
+// ============================================
+// COLLABORATION
+// ============================================
+
+model Whiteboard {
+  id             String   @id @default(cuid())
+  conversationId String
+  name           String
+  data           Json     // Store drawing data
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([conversationId])
+}
+
+model SharedDocument {
+  id             String   @id @default(cuid())
+  conversationId String
+  name           String
+  content        String   @db.Text
+  format         String   @default("markdown") // markdown, richtext
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([conversationId])
+}
+
+model CodeSnippet {
+  id             String   @id @default(cuid())
+  conversationId String
+  name           String
+  language       String
+  content        String   @db.Text
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([conversationId])
+}
+
+// ============================================
+// AI FEATURES
+// ============================================
+
+model CallTranscription {
+  id        String   @id @default(cuid())
+  callId    String
+  userId    String
+  text      String   @db.Text
+  timestamp Float    // seconds from call start
+  createdAt DateTime @default(now())
+
+  @@index([callId])
+  @@index([timestamp])
+}
+
+model MeetingSummary {
+  id          String   @id @default(cuid())
+  callId      String   @unique
+  summary     String   @db.Text
+  actionItems Json     // Array of action items
+  keyTopics   Json     // Array of key topics discussed
+  createdAt   DateTime @default(now())
+
+  @@index([callId])
+}

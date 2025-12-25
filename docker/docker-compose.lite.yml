@@ -1,0 +1,61 @@
+version: '3.9'
+
+# Core services for NexusChat (~500MB total)
+# AI features powered by OpenAI/Claude APIs (no local AI needed)
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: nexuschat-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nexuschat
+      POSTGRES_PASSWORD: nexuschat
+      POSTGRES_DB: nexuschat
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  redis:
+    image: redis:7-alpine
+    container_name: nexuschat-redis
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+
+  minio:
+    image: minio/minio:latest
+    container_name: nexuschat-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: nexuschat
+      MINIO_ROOT_PASSWORD: nexuschat123
+    volumes:
+      - minio_data:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+
+# AI features are powered by OpenAI/Claude APIs
+# Just add your API keys to .env - no additional services needed!

@@ -1,0 +1,39 @@
+{
+  "name": "keno",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "nuxt dev",
+    "build": "nuxt build",
+    "generate": "nuxt generate",
+    "preview": "nuxt preview",
+    "postinstall": "nuxt prepare",
+    "db:generate": "prisma generate",
+    "db:push": "prisma db push",
+    "db:migrate": "prisma migrate dev",
+    "db:studio": "prisma studio"
+  },
+  "dependencies": {
+    "@nuxt/ui": "^3.0.0",
+    "@pinia/nuxt": "^0.9.0",
+    "@prisma/client": "^6.1.0",
+    "@vueuse/nuxt": "^12.0.0",
+    "bcrypt": "^5.1.1",
+    "jose": "^5.9.6",
+    "libsodium-wrappers": "^0.7.15",
+    "nanoid": "^5.1.6",
+    "nuxt": "^3.15.0",
+    "socket.io": "^4.8.3",
+    "socket.io-client": "^4.8.1",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@iconify-json/heroicons": "^1.2.3",
+    "@nuxt/eslint": "^0.7.5",
+    "@nuxt/fonts": "^0.12.1",
+    "@types/bcrypt": "^5.0.2",
+    "prisma": "^6.1.0",
+    "typescript": "^5.7.2"
+  }
+}

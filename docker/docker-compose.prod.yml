@@ -1,0 +1,154 @@
+version: '3.9'
+
+services:
+  # NexusChat Application
+  app:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: nexuschat-app
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://nexuschat:${POSTGRES_PASSWORD}@postgres:5432/nexuschat
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      OLLAMA_URL: http://ollama:11434
+      WHISPER_URL: http://whisper:9000
+      LIBRETRANSLATE_URL: http://libretranslate:5000
+      MINIO_ENDPOINT: minio
+      MINIO_PORT: 9000
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
+      MINIO_BUCKET: nexuschat
+      NODE_ENV: production
+      # Socket.IO URL for client (use your domain in production)
+      NUXT_PUBLIC_SOCKET_URL: ${SOCKET_URL:-http://localhost:3000}
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # PostgreSQL Database
+  postgres:
+    image: postgres:16-alpine
+    container_name: nexuschat-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nexuschat
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: nexuschat
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nexuschat"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis
+  redis:
+    image: redis:7-alpine
+    container_name: nexuschat-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # MinIO
+  minio:
+    image: minio/minio:latest
+    container_name: nexuschat-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY}
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+
+  # Ollama
+  ollama:
+    image: ollama/ollama:latest
+    container_name: nexuschat-ollama
+    restart: unless-stopped
+    volumes:
+      - ollama_data:/root/.ollama
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  # Whisper ASR
+  whisper:
+    image: onerahmet/openai-whisper-asr-webservice:latest
+    container_name: nexuschat-whisper
+    restart: unless-stopped
+    environment:
+      ASR_MODEL: medium
+      ASR_ENGINE: openai_whisper
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  # LibreTranslate
+  libretranslate:
+    image: libretranslate/libretranslate:latest
+    container_name: nexuschat-translate
+    restart: unless-stopped
+    environment:
+      LT_LOAD_ONLY: "en,es,fr,de,it,pt,zh,ja,ko,ar,ru,nl,pl,sv,tr,hi,th,vi"
+    volumes:
+      - libretranslate_data:/home/libretranslate/.local
+
+  # Nginx Reverse Proxy (optional - for SSL termination)
+  nginx:
+    image: nginx:alpine
+    container_name: nexuschat-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - app
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+  ollama_data:
+  libretranslate_data:
+
+networks:
+  default:
+    name: nexuschat-network
